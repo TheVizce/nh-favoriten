@@ -342,6 +342,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
       <button data-act="delremoved">🗑 Alle entfernten Einträge löschen</button>
       <button data-act="stats" class="only-xs">📊 Statistiken</button>
       <button data-act="relations" class="only-xs">🔗 Reihen &amp; Duplikate finden</button>
+      <button data-act="bookmarklet">📱 Hinzufügen ohne Erweiterung (Lesezeichen)</button>
       <button data-act="inboxtoggle">📥 Eingang für neue Favoriten an/aus</button>
       <button data-act="warn">⚠ Warn-Tags verwalten</button>
       <button data-act="covers">🖼 Cover-Sicherung an/aus</button>
@@ -1863,6 +1864,64 @@ function onStatsChange(e){
   showStats(); $('#modal').scrollTop = y;
 }
 
+/* ---------- Lesezeichen (Bookmarklet): Hinzufügen ohne Browser-Erweiterung, z. B. am Handy ---------- */
+// Quelle: bookmarklet/nh-add.js – nach Änderungen dort neu verkleinern und hier eintragen
+const BOOKMARKLET = "javascript:(async()=>{const e=location.pathname.match(/^\\/g\\/(\\d+)/);let t=[];if(e?t=[e[1]]:/favorites/.test(location.pathname)&&(t=[...document.querySelectorAll(\".gallery-favorite,.gallery\")].map(e=>e.dataset.id||((e.querySelector('a[href*=\"/g/\"]')||{}).getAttribute?.(\"href\")||\"\").match(/\\d+/)?.[0]).filter((e,t,n)=>e&&n.indexOf(e)===t)),!t.length)return alert(\"Favoriten-Archiv: Öffne eine Galerie oder deine Favoriten-Seite und tippe dann das Lesezeichen an.\");const n=document.createElement(\"div\");n.style.cssText=\"position:fixed;z-index:2147483647;left:10px;right:10px;top:10px;background:rgb(27,27,31);color:white;padding:14px 16px;border-radius:12px;font:15px/1.4 system-ui,sans-serif;box-shadow:0 8px 30px black;border:2px solid rgb(237,37,83)\",document.body.appendChild(n);let a=!1;n.onclick=()=>{a=!0};const i=e=>new Promise(t=>setTimeout(t,e)),r={jpg:\"j\",jpeg:\"j\",png:\"p\",gif:\"g\",webp:\"w\",avif:\"a\"},o=e=>{const t=String(e.media_id),n=(e.pages||[]).slice().sort((e,t)=>e.number-t.number);let a=\"\",i=null;for(const e of n){const o=(String(e.path||\"\").match(new RegExp(\"^galleries/\"+t+\"/\"+e.number+\"\\\\.([a-z]+)$\"))||[])[1];if(!o||!r[o]){i=n.map(e=>e.path);break}a+=r[o]}return{i:String(e.id),m:t,t:[e.title?.english||\"\",e.title?.japanese||\"\",e.title?.pretty||\"\"],u:e.upload_date||0,th:e.thumbnail?.path||\"\",c:e.cover?.path||\"\",g:(e.tags||[]).map(e=>[e.type,e.name]),p:i?\"\":a,pp:i}},l=[];for(let e=0;e<t.length&&!a;e++){n.textContent=\"Favoriten-Archiv: lade \"+(e+1)+\" von \"+t.length+\" …\"+(t.length>1?\" (antippen = mit dem Bisherigen weiter)\":\"\");for(let a=0;a<4;a++){const a=await fetch(\"/api/v2/galleries/\"+t[e]).catch(()=>null);if(!a||429!==a.status){a&&a.ok&&l.push(o(await a.json()));break}n.textContent=\"Favoriten-Archiv: nhentai bremst, warte 20 s …\",await i(2e4)}e<t.length-1&&!a&&await i(3200)}if(n.remove(),!l.length)return alert(\"Favoriten-Archiv: Konnte keine Galerie laden.\");const p=btoa(unescape(encodeURIComponent(JSON.stringify({v:1,g:l})))).replace(/\\+/g,\"-\").replace(/\\//g,\"_\").replace(/=+$/,\"\"),s=\"https://thevizce.github.io/nh-favoriten/\"+String.fromCharCode(35)+\"nhadd=\"+p;window.open(s,\"_blank\")||(location.href=s)})();";
+const HO_EXT = {j:'jpg', p:'png', g:'gif', w:'webp', a:'avif'};
+// Übergabe aus dem Lesezeichen lesen (#nhadd=…), Adresse danach aufräumen
+function readHandoff(){
+  const h = location.hash; if (!h.startsWith('#nhadd=')) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  try {
+    const b = h.slice(7).replace(/-/g, '+').replace(/_/g, '/');
+    const d = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4)))));
+    return (d.g || []).filter(x => x && x.i).map(x => {
+      const tags = {}; TAG_TYPES.forEach(t => tags[t] = []);
+      for (const [t, n] of (x.g || [])) { const ty = normType(t); if (tags[ty]) tags[ty].push(n); }
+      const pp = Array.isArray(x.pp) && x.pp.length ? x.pp : [...(x.p || '')].map((c, i) => `galleries/${x.m}/${i + 1}.${HO_EXT[c] || 'jpg'}`);
+      return {id:String(x.i), media_id:String(x.m || ''), title_english:x.t?.[0] || '', title_japanese:x.t?.[1] || '', title_pretty:x.t?.[2] || '',
+        tags:normTags(tags), pages:pp.length, upload_date:x.u ? new Date(x.u * 1000).toISOString().slice(0, 10) : '',
+        cover_url:'', thumb_path:x.th || '', cover_path:x.c || '', page_paths:pp, page_exts:[], default_ext:'', src:'api2'};
+    });
+  } catch (e) { toast('Übergabe aus dem Lesezeichen konnte nicht gelesen werden.', 6000); return null; }
+}
+function handleHandoff(){
+  const gal = readHandoff(); if (!gal || !gal.length) return;
+  const rv = buildReview({galleries:gal, favIds:null, errors:[]});
+  if (!rv.news.length && !rv.changes.length && !rv.silent.length) { toast(gal.length === 1 ? 'Dieses Werk ist schon im Archiv bzw. im Eingang.' : 'Alle übergebenen Werke sind schon vorhanden.', 5000); return; }
+  showReview(rv);
+}
+function showBookmarkletDialog(){
+  $('#modalBody').innerHTML = `<button class="close icon" data-x>✕</button><h2>📱 Hinzufügen ohne Erweiterung</h2>
+    <p>Ein Lesezeichen mit etwas Code. Du tippst es auf nhentai an, und das Werk landet im 📥 Eingang. Am Handy brauchst du dafür keine Browser-Erweiterung.</p>
+    <ul style="padding-left:20px;font-size:13.5px">
+      <li><b>Auf einer Galerie</b> (nhentai.net/g/…): übernimmt genau dieses Werk.</li>
+      <li><b>Auf deiner Favoriten-Seite</b>: übernimmt alle Werke dieser Seite (ca. 3 s pro Werk, nhentai erlaubt ohne Key 20 Abfragen pro Minute). Schon vorhandene werden übersprungen, geänderte Tags kannst du übernehmen.</li>
+    </ul>
+    <div class="row" style="margin:12px 0"><button class="primary" data-bmcopy>📋 Code kopieren</button><a class="chip" href="${esc(BOOKMARKLET)}" title="Am PC in die Lesezeichenleiste ziehen" onclick="event.preventDefault()" style="text-decoration:none">⭐ Favoriten-Archiv + (am PC hierher ziehen)</a></div>
+    <textarea readonly data-bmcode style="width:100%;height:70px;font:11px monospace">${esc(BOOKMARKLET)}</textarea>
+    <h3 style="margin:16px 0 6px;font-size:15px">Einrichten am iPhone (Safari)</h3>
+    <ol style="padding-left:20px;font-size:13.5px">
+      <li>„Code kopieren“ tippen.</li>
+      <li>Diese Seite als Lesezeichen sichern (Teilen-Symbol → „Lesezeichen hinzufügen“), Name z. B. <b>Favoriten-Archiv +</b>.</li>
+      <li>Lesezeichen öffnen → „Bearbeiten“ → das Lesezeichen antippen → die Adresse komplett löschen und den kopierten Code einfügen → „Fertig“.</li>
+      <li>Auf nhentai: Lesezeichen-Symbol → <b>Favoriten-Archiv +</b> antippen.</li>
+    </ol>
+    <h3 style="margin:16px 0 6px;font-size:15px">Android (Chrome)</h3>
+    <ol style="padding-left:20px;font-size:13.5px">
+      <li>Wie oben ein Lesezeichen anlegen und die Adresse durch den Code ersetzen.</li>
+      <li>Auf nhentai in die Adresszeile <b>Favoriten-Archiv +</b> tippen und den Lesezeichen-Vorschlag antippen (Chrome führt es nur so aus).</li>
+    </ol>
+    <p class="muted" style="font-size:12.5px">Das Lesezeichen erkennt nicht, welche Favoriten du auf nhentai entfernt hast. Dafür bleibt der normale Sync am PC zuständig. Ändert sich das Lesezeichen in einem Update, steht das hier, und du musst den Code einmal neu einfügen.</p>`;
+  showModal('bookmarklet');
+}
+async function onBookmarkletClick(e){
+  if (!e.target.closest('[data-bmcopy]')) return;
+  const ta = $('[data-bmcode]');
+  try { await navigator.clipboard.writeText(BOOKMARKLET); toast('✓ Code kopiert'); }
+  catch { ta.focus(); ta.select(); document.execCommand?.('copy'); toast('Code markiert – bitte kopieren'); }
+}
+
 /* ---------- Modal ---------- */
 function showModal(kind){ S.modal = kind; $('#modal').classList.remove('hidden'); document.body.style.overflow = 'hidden'; $('#modal').scrollTop = 0; }
 function closeModal(){ if (S.sync) S.sync.abort = true; S.relBack = false; S.listBack = null; S.sugBack = false; S.modal = null; S.detailId = null; $('#modal').classList.add('hidden'); $('#modalBody').innerHTML = ''; document.body.style.overflow = ''; }
@@ -1955,6 +2014,7 @@ async function onModalClick(e){
   if (S.modal === 'listedit') onListEditClick(e);
   if (S.modal === 'suggest') onSuggestClick(e);
   if (S.modal === 'warn') onWarnClick(e);
+  if (S.modal === 'bookmarklet') onBookmarkletClick(e);
   if (S.modal === 'inboxlinks') { const el = e.target.closest('[data-inboxundo]'); if (el) { await inboxUndo(el.dataset.inboxundo); el.closest('.rv').remove(); } }
   if (S.modal === 'stats') onStatsClick(e);
   if (S.modal === 'listname' && t.closest('[data-lnsave]')) return saveListName();
@@ -2517,6 +2577,7 @@ function showHelp(){
     <li><b>Reader</b>: ← → / A D / Leertaste blättern, Klick links = zurück, rechts = weiter, F = Breite/Höhe, Esc = schließen. Die Lesestelle wird gemerkt.</li>
     <li><b>Detailfenster</b>: ← → springt zum vorherigen/nächsten Eintrag.</li>
     <li><b>🏷 Markieren</b>: Im Detailfenster oder in „Reihen &amp; Duplikate“ Einträge markieren (z. B. Duplikate, die du auf nhentai entfernst). Unter 🔄 Sync → „Markierte prüfen“ wird dann nur für diese nachgefragt.</li>
+    <li><b>📱 Am Handy hinzufügen</b>: Menü ⋯ → „Hinzufügen ohne Erweiterung“ richtet ein Lesezeichen ein. Auf einer nhentai-Galerie oder deiner Favoriten-Seite angetippt, legt es die Werke in den Eingang – ohne Tampermonkey.</li>
     <li><b>📥 Eingang</b>: Neue Favoriten aus dem Sync landen zuerst im Eingang (📥 oben bzw. links unter Status) und zählen noch nicht zum Archiv. Lies sie im Tool und nimm sie auf (✓) oder verwirf sie (✗). Verworfene entfernst du auf nhentai aus den Favoriten – beim nächsten Sync verschwinden sie dann. Abschaltbar im Menü ⋯.</li>
     <li><b>⚠ Warn-Tags</b>: Im Detailfenster „⚠ Warnungen bearbeiten“ und Tags anklicken (oder ⚠ neben einem Tag unter „Häufigste“, oder Menü ⋯ → Warn-Tags verwalten). Betroffene Werke zeigen ⚠ auf dem Cover; links lassen sie sich ausblenden.</li>
     <li><b>📊 Statistiken</b> (Menü ⋯ oder unten in der Seitenleiste): Lesequote, Bewertungen, häufigste Tags/Künstler mit Lesequote und Ø Bewertung, Seitenzahlen, Upload-Jahre, Lese-Aktivität, Listen. Optional nur für die aktuelle Ansicht.</li>
@@ -2559,6 +2620,7 @@ function bind(){
     if (a === 'stats') showStats();
     if (a === 'delremoved') deleteRemoved();
     if (a === 'warn') showWarnDialog();
+    if (a === 'bookmarklet') showBookmarkletDialog();
     if (a === 'inboxtoggle') { const on = !inboxOn(); ls.set('inboxOn', on); toast(on ? '📥 Neue Favoriten kommen ab jetzt zuerst in den Eingang' : 'Neue Favoriten kommen ab jetzt direkt ins Archiv', 5000); }
     if (a === 'covers') {
       const on = !Covers.enabled(); ls.set('covercache', on);
@@ -2723,6 +2785,8 @@ function bind(){
   await Covers.init();
   rebuildDatalist(); render(); renderStorageInfo();
   initSync();
+  handleHandoff();
+  addEventListener('hashchange', handleHandoff);
   setTimeout(() => Covers.enqueueMissing(), 4000);   // erst nach dem Laden der sichtbaren Cover starten
   // Offene Änderungen sofort sichern, wenn der Tab geschlossen oder in den Hintergrund gelegt wird
   const flushAll = () => { if (R.g) saveSoon(R.g); flushSaves(); };

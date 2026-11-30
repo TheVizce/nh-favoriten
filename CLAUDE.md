@@ -8,6 +8,7 @@
 - Lesestelle (`last_page`) wird gedrosselt gespeichert (30 s, Ende, Schließen, Seite verlassen) – nicht bei jedem Umblättern.
 - Nach `apply` aus dem Sync müssen offene Ansichten (Reader `R.g`, Detailfenster) auf die neuen Objekte zeigen.
 - Listen sind nur Reihen, wenn `meta.listInfo[name].series === true` (kein Raten).
+- Lesezeichen (Bookmarklet): Quelle `bookmarklet/nh-add.js`. Nach Änderungen mit terser verkleinern (kein `#`/`%` im Ergebnis) und als `BOOKMARKLET` in `index.html` eintragen; Übergabe per `#nhadd=` (base64url-JSON), Einträge gehen über den Prüf-Dialog in den Eingang.
 - Eingang: `g.inbox` = `'new'` (wartet) / `'rejected'` (verworfen); ohne Feld = im Archiv. Statistik, Vorschläge und Hauptansicht zeigen nur Archiv-Einträge.
 
 ## Gemeinsame Regeln für alle Tools unter thevizce.github.io
