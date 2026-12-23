@@ -1625,7 +1625,7 @@ const Sug = {
   },
   lastReadAt: g => g.user.last_read_at || 0,
   modes: {
-    inbox(){ const c = Sug.pool(); return {one: Sug.pick(c, 'inbox'), n: c.length, reason: '📥 Neu im Eingang – danach aufnehmen oder verwerfen', empty: 'Der Eingang ist leer.'}; },
+    inbox(){ const c = Sug.pool().filter(g => !Sug.blocker(g)); return {one: Sug.pick(c, 'inbox'), n: c.length, reason: '📥 Neu im Eingang – danach aufnehmen oder verwerfen', empty: 'Der Eingang ist leer.'}; },
     random(){ const c = Sug.pool().filter(g => !Sug.blocker(g)); return {one: Sug.pick(c, 'random'), n: c.length, reason: 'Zufällig aus deinem Archiv'}; },
     unread(){ const c = Sug.pool().filter(g => !Sug.readOf(g.id) && !Sug.blocker(g)); return {one: Sug.pick(c, 'unread'), n: c.length, reason: 'Zufällig, noch nicht gelesen'}; },
     started(){
